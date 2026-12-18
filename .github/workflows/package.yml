@@ -1,0 +1,49 @@
+name: 打包扩展
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 检查脚本并打包扩展
+        id: package
+        shell: bash
+        run: |
+          version=$(jq -er '.version | select(test("^[0-9]+([.][0-9]+){0,3}$"))' manifest.json)
+          archive="$RUNNER_TEMP/posecos-sidepanel-v$version.zip"
+
+          # 只打包运行文件，包含按需注入的聊天脚本。
+          scripts=(
+            background.js
+            content/chat-injector.js
+            content/web-picker.js
+            sidepanel/favorites-db.js
+            sidepanel/gallery-service.js
+            sidepanel/sidepanel.js
+          )
+          for script in "${scripts[@]}"; do
+            node --check "$script"
+          done
+
+          zip -X -MM "$archive" manifest.json "${scripts[@]}" \
+            icons/icon{16,48,128}.png sidepanel/sidepanel.{html,css}
+          unzip -tq "$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
+      - name: 上传扩展 ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
